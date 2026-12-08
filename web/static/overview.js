@@ -74,6 +74,40 @@ async function loadDashboardStats() {
 
   renderBreakdown("breakdown-category", s.by_category);
   renderBreakdown("breakdown-lifecycle", s.by_lifecycle);
+  renderTrendChart(s.by_day);
+}
+
+// Simple same-axis stacked bar chart, no external charting library --
+// one axis (daily count), two series that are genuinely status values
+// (auto-approved/pending), so reusing the status good/warning colors here
+// is correct rather than a categorical-series collision.
+function renderTrendChart(byDay) {
+  const container = document.getElementById("trend-chart");
+  if (!byDay || byDay.length === 0) {
+    container.innerHTML = `<p class="muted">No requests processed yet.</p>`;
+    return;
+  }
+
+  const maxTotal = Math.max(1, ...byDay.map((d) => d.auto_approved + d.pending));
+  const bars = byDay
+    .map((d) => {
+      const total = d.auto_approved + d.pending;
+      const goodH = total === 0 ? 0 : (d.auto_approved / maxTotal) * 100;
+      const warnH = total === 0 ? 0 : (d.pending / maxTotal) * 100;
+      const label = new Date(d.date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const title = `${label}: ${d.auto_approved} auto-approved, ${d.pending} pending`;
+      return `
+        <div class="trend-chart__col" title="${title}">
+          <div class="trend-chart__stack">
+            ${d.pending > 0 ? `<div class="trend-chart__seg trend-chart__seg--warning" style="height:${warnH}%;"></div>` : ""}
+            ${d.auto_approved > 0 ? `<div class="trend-chart__seg trend-chart__seg--good" style="height:${goodH}%;"></div>` : ""}
+          </div>
+          <span class="trend-chart__label">${label}</span>
+        </div>`;
+    })
+    .join("");
+
+  container.innerHTML = `<div class="trend-chart__bars">${bars}</div>`;
 }
 
 function renderBreakdown(containerId, groups) {

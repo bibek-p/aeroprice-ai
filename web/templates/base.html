@@ -86,6 +86,13 @@
           <p class="topbar__breadcrumb">AeroPrice AI {{ '/' }} {% block breadcrumb %}Overview{% endblock %}</p>
         </div>
         <div class="topbar__status">
+          {% if current_user %}
+          <div class="topbar-search" id="topbar-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="topbar-search__icon"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="topbar-search-input" placeholder="Search part number…" autocomplete="off" />
+            <ul class="topbar-search__list" id="topbar-search-list" hidden></ul>
+          </div>
+          {% endif %}
           <span class="status-pill" id="ai-status-pill">
             <span class="status-pill__dot"></span>
             <span id="ai-status-text">Checking&hellip;</span>
@@ -113,6 +120,8 @@
       </main>
     </div>
   </div>
+
+  <div id="toast-stack"></div>
 
   <script src="/assets/shared.js"></script>
   {% block scripts %}{% endblock %}

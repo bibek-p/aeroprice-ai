@@ -438,6 +438,54 @@ body {
 }
 .topbar__status { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
+.topbar-search { position: relative; display: flex; align-items: center; }
+.topbar-search__icon {
+  position: absolute;
+  left: 10px;
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.topbar-search input {
+  width: 200px;
+  padding: 8px 10px 8px 32px;
+  font-size: 0.82rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+.topbar-search input:focus { outline: none; border-color: var(--series-blue); background: var(--surface-1); }
+.topbar-search__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 280px;
+  z-index: 50;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-card);
+}
+.topbar-search__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+.topbar-search__list li[data-part-number]:hover { background: var(--series-blue-track); }
+.topbar-search__list li span:first-child { font-weight: 650; }
+.topbar-search__empty { cursor: default; }
+
 @media (max-width: 640px) {
   .topbar__model-pill { display: none; }
 }
@@ -708,12 +756,39 @@ body {
   border-bottom: 1px solid var(--gridline);
 }
 
+.agent-flow__part-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .agent-flow__part {
   margin: 0 0 16px;
   font-size: 0.82rem;
   font-weight: 650;
   color: var(--text-secondary);
 }
+.btn--cancel-batch { padding: 6px 14px; font-size: 0.78rem; margin-bottom: 16px; }
+
+/* Simple step list for the 3 newer request types (Pricing Information /
+   Query / Update) -- these don't share the part-pricing pipeline's fixed
+   agent set, so they get a lightweight list instead of the node graph. */
+.agent-flow-simple {
+  margin-bottom: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--gridline);
+}
+.agent-flow-simple__steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.agent-flow-simple__steps li { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-muted); }
+.agent-flow-simple__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex-shrink: 0; }
+.agent-flow-simple__steps li.is-active .agent-flow-simple__dot { background: var(--ai-accent); animation: node-pulse 1.4s ease-in-out infinite; }
+.agent-flow-simple__steps li.is-active { color: var(--text-primary); }
+.agent-flow-simple__steps li.is-done .agent-flow-simple__dot { background: var(--status-good); }
+.agent-flow-simple__steps li.is-done { color: var(--text-primary); }
+
+.request-form { margin-top: 4px; }
+.run-hint { margin: 8px 0 0; font-size: 0.75rem; }
+#request-type-tabs { margin-bottom: 16px; flex-wrap: wrap; }
 
 .flow {
   display: flex;
@@ -998,6 +1073,42 @@ body {
 }
 .breakdown-row__segment--good { background: var(--status-good); transition: width var(--motion-base); cursor: default; }
 .breakdown-row__segment--warning { background: var(--status-warning); transition: width var(--motion-base); cursor: default; }
+
+/* ---------- Trend chart (Overview: decisions over time) ---------- */
+
+.trend-chart__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 140px;
+  padding-top: 8px;
+}
+.trend-chart__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  cursor: default;
+}
+.trend-chart__stack {
+  width: 100%;
+  max-width: 22px;
+  height: 100%;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+  background: var(--gridline);
+}
+.trend-chart__seg--good { background: var(--status-good); transition: height var(--motion-base); }
+.trend-chart__seg--warning { background: var(--status-warning); transition: height var(--motion-base); }
+.trend-chart__label {
+  margin-top: 6px;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
 .breakdown-row__segment + .breakdown-row__segment { margin-left: 2px; }
 
 @media (max-width: 860px) {
@@ -1030,6 +1141,17 @@ body {
   margin-bottom: 10px;
 }
 .viz-block__header h2 { margin: 0; font-size: 0.95rem; }
+
+.part-ref-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 0.85rem;
+}
+.part-ref-row + .part-ref-row { border-top: 1px solid var(--gridline); }
+.part-ref-row__number { font-weight: 650; color: var(--text-primary); }
+.part-ref-row__price { margin-left: auto; font-weight: 650; }
 
 /* Meter: fill carries severity, track is a lighter step of the same ramp */
 
@@ -1309,6 +1431,12 @@ body {
   display: flex;
   gap: 10px;
   margin-top: 14px;
+}
+
+.approval-card__view-btn {
+  margin-top: 12px;
+  padding: 6px 14px;
+  font-size: 0.78rem;
 }
 
 .approval-card__reviewed {
@@ -2049,3 +2177,58 @@ body {
 }
 .toast--good { background: var(--brand-secondary); }
 .toast--critical { background: var(--status-critical); }
+.toast--leaving { animation: toast-leave var(--motion-fast) both; }
+@keyframes toast-leave {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(6px); }
+}
+
+/* ---------- Confirm/prompt dialog (replaces native confirm()/prompt()) ---------- */
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 24, 40, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+.dialog-overlay.is-visible { opacity: 1; }
+.dialog-box {
+  position: relative;
+  background: var(--surface-1);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+  padding: 22px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  animation: card-enter var(--motion-fast) both;
+}
+.dialog-box--wide {
+  width: 640px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+}
+.dialog-box__message { margin: 0 0 14px; color: var(--text-primary); font-size: 0.92rem; }
+.dialog-box__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.dialog-box__close:hover { color: var(--text-primary); }
+.dialog-box__error { color: var(--status-critical); margin: 6px 0 0; font-size: 0.78rem; }
+.dialog-box__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}

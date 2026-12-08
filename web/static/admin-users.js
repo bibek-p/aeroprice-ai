@@ -66,6 +66,7 @@ document.getElementById("create-user-form").addEventListener("submit", async (e)
   document.getElementById("create-user-form").reset();
   selectedNewCategories = new Set();
   renderCategoryPicker("new-categories-picker", allCategories, selectedNewCategories, () => {});
+  showToast(`User ${body.username} created.`, "good");
   await loadUsers();
 });
 
@@ -122,13 +123,18 @@ async function loadUsers() {
 
   tbody.querySelectorAll(".delete-user-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!confirm(`Permanently delete user ${btn.dataset.username}? This cannot be undone.`)) return;
+      const confirmed = await confirmDialog(
+        `Permanently delete user ${btn.dataset.username}? This cannot be undone.`,
+        { okLabel: "Delete", danger: true }
+      );
+      if (!confirmed) return;
       const res = await fetch(`/api/admin/users/${btn.dataset.userId}`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        alert(data.detail || "Failed to delete user.");
+        showToast(data.detail || "Failed to delete user.", "critical");
         return;
       }
+      showToast(`User ${btn.dataset.username} deleted.`, "good");
       loadUsers();
     });
   });

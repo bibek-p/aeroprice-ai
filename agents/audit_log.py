@@ -5,6 +5,7 @@ so that appending never requires reading and rewriting the whole file --
 the same reason real audit logs are append-only.
 """
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 LOG_PATH = Path(__file__).parent.parent / "logs" / "audit_log.jsonl"
@@ -38,12 +39,40 @@ def _breakdown_by(records: list[dict], key: str) -> list[dict]:
     return [{"name": name, **counts} for name, counts in sorted(groups.items())]
 
 
+def _by_day(records: list[dict], days: int = 14) -> list[dict]:
+    """Decision volume per calendar day (UTC) for the last `days` days,
+    split auto-approved vs. pending -- zero-filled so a quiet day still
+    shows up as a flat bar rather than a gap in the x-axis."""
+    today = datetime.now(timezone.utc).date()
+    window = [today - timedelta(days=i) for i in range(days - 1, -1, -1)]
+    counts = {d.isoformat(): {"auto_approved": 0, "pending": 0} for d in window}
+
+    earliest = window[0]
+    for r in records:
+        day = datetime.fromisoformat(r["timestamp"]).date()
+        if day < earliest:
+            continue
+        key = day.isoformat()
+        if key not in counts:
+            continue
+        if r["decision"] == "AUTO_APPROVED":
+            counts[key]["auto_approved"] += 1
+        else:
+            counts[key]["pending"] += 1
+
+    return [{"date": d.isoformat(), **counts[d.isoformat()]} for d in window]
+
+
 def compute_dashboard_stats() -> dict:
     """Aggregate the audit log into the numbers a leadership pitch actually
     wants: straight-through rate, average speed, and the dollar impact of
     what the agents recommended -- computed from already-logged decisions,
-    no separate tracking needed."""
-    records = read_log()
+    no separate tracking needed.
+
+    Pricing Information requests (escalation-% lookups) aren't pricing
+    decisions -- no price was recommended, nothing was auto-approved or
+    flagged -- so they're excluded here and shown only in Decision History."""
+    records = [r for r in read_log() if r.get("request_type", "part_pricing") != "pricing_information"]
     total = len(records)
 
     if total == 0:
@@ -57,6 +86,7 @@ def compute_dashboard_stats() -> dict:
             "avg_price_change_pct": 0,
             "by_category": [],
             "by_lifecycle": [],
+            "by_day": _by_day([]),
         }
 
     auto_approved_count = sum(1 for r in records if r["decision"] == "AUTO_APPROVED")
@@ -72,4 +102,5 @@ def compute_dashboard_stats() -> dict:
         "avg_price_change_pct": round(sum(abs(r["price_change_pct"]) for r in records) / total, 1),
         "by_category": _breakdown_by(records, "category"),
         "by_lifecycle": _breakdown_by(records, "lifecycle_status"),
+        "by_day": _by_day(records),
     }

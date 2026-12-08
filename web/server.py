@@ -32,8 +32,14 @@ from agents.policy_store import (
     set_lifecycle_override,
     update_global_policy,
 )
-from agents.supervisor import process_pricing_request, process_pricing_request_stream
-from agents.tools import list_all_categories, list_all_parts
+from agents.supervisor import (
+    process_pricing_information_stream,
+    process_pricing_query_stream,
+    process_pricing_request,
+    process_pricing_request_stream,
+    process_pricing_update_stream,
+)
+from agents.tools import list_all_categories, list_all_engine_models, list_all_parts
 from agents.tracing import get_pipeline_run, list_agent_executions, list_pipeline_runs, list_tool_executions
 from agents.users_store import (
     authenticate,
@@ -295,6 +301,58 @@ def api_price_request_stream(part_number: str, _: dict = Depends(require_login))
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(event_source(), media_type="text/event-stream")
+
+
+@app.get("/api/request-stream")
+def api_request_stream(
+    request_type: str,
+    part_number: str | None = None,
+    segment: str | None = None,
+    engine_model: str | None = None,
+    question: str | None = None,
+    requested_price: float | None = None,
+    note: str | None = None,
+    _: dict = Depends(require_login),
+):
+    """SSE endpoint for the 3 new request types (Pricing Information / Query
+    / Update). /api/price-request-stream above is untouched and still
+    handles Part Pricing requests -- kept separate so nothing about the
+    original, most-exercised path changed."""
+
+    def event_source():
+        try:
+            if request_type == "pricing_information":
+                generator = process_pricing_information_stream(segment, engine_model)
+            elif request_type == "pricing_query":
+                if not part_number or not question:
+                    raise ValueError("part_number and question are required for a pricing query")
+                generator = process_pricing_query_stream(part_number, question)
+            elif request_type == "pricing_update":
+                if not part_number or requested_price is None:
+                    raise ValueError("part_number and requested_price are required for a pricing update")
+                generator = process_pricing_update_stream(part_number, requested_price, note)
+            else:
+                raise ValueError(f"Unknown request_type: {request_type!r}")
+
+            for event in generator:
+                yield f"data: {json.dumps(event)}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(event_source(), media_type="text/event-stream")
+
+
+@app.get("/api/engine-models")
+def api_list_engine_models(_: dict = Depends(require_login)):
+    return list_all_engine_models()
+
+
+@app.get("/api/segments")
+def api_list_segments(_: dict = Depends(require_login)):
+    """Part-segment list for any logged-in user (e.g. the Pricing Information
+    form on the Workspace) -- not admin-only like /api/admin/categories,
+    which is specifically for the policy-override/user-assignment pickers."""
+    return list_all_categories()
 
 
 @app.get("/api/audit-log")

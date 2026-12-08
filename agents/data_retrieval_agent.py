@@ -2,7 +2,7 @@
 
 Owns one system boundary: the parts master (in a real system, this would be
 the ERP/Oracle parts catalog). Given a part number, pulls description,
-category, aircraft program, and lifecycle status.
+part segment, applicable engine models, and lifecycle status.
 """
 from agents.llm_client import run_tool_calling_agent
 from agents.tools import DATA_RETRIEVAL_TOOL_SCHEMAS
@@ -11,7 +11,10 @@ SYSTEM_INSTRUCTION = """You are the Enterprise Data Retrieval Agent for an aeros
 pricing system. Given a part number, call the available tool to pull its master data.
 
 Respond with ONLY a single JSON object (no markdown fences, no extra text) with these
-exact keys: part_number, description, category, aircraft_program, lifecycle_status
+exact keys: part_number, description, category, engine_models, lifecycle_status
+
+"engine_models" must be the exact list of engine model codes the tool returned --
+do not invent or omit any.
 
 If the tool returns an error, include an "error" key explaining what's missing
 instead of guessing values.

@@ -19,6 +19,293 @@ async function loadParts() {
       hideComboboxList();
     }
   });
+
+  const optionsHTML = parts.map((p) => `<option value="${p.part_number}">${p.part_number} -- ${p.description}</option>`).join("");
+  document.getElementById("query-part").innerHTML = optionsHTML;
+  document.getElementById("update-part").innerHTML = optionsHTML;
+}
+
+// ---------- Request type tabs ----------
+
+const REQUEST_TYPES = ["part_pricing", "pricing_information", "pricing_query", "pricing_update"];
+
+document.querySelectorAll("#request-type-tabs .filter-tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll("#request-type-tabs .filter-tab").forEach((t) => t.classList.remove("is-active"));
+    tab.classList.add("is-active");
+    REQUEST_TYPES.forEach((type) => {
+      document.getElementById(`form-${type}`).hidden = type !== tab.dataset.type;
+    });
+  });
+});
+
+async function loadSegmentsAndEngineModels() {
+  const [segments, engineModels] = await Promise.all([
+    fetch("/api/segments").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    fetch("/api/engine-models").then((r) => r.json()),
+  ]);
+  const segmentSelect = document.getElementById("info-segment");
+  segments.forEach((s) => segmentSelect.insertAdjacentHTML("beforeend", `<option value="${s}">${s}</option>`));
+  const engineSelect = document.getElementById("info-engine-model");
+  engineModels.forEach((m) => engineSelect.insertAdjacentHTML("beforeend", `<option value="${m.code}">${m.code}</option>`));
+}
+
+// ---------- Simple step progress (for the 3 new request types, which don't
+// share the part-pricing pipeline's fixed agent list) ----------
+
+function showSimpleFlow(label) {
+  document.getElementById("agent-flow-simple").hidden = false;
+  document.getElementById("agent-flow-simple-label").textContent = label;
+  document.getElementById("agent-flow-simple-steps").innerHTML = "";
+}
+
+function hideSimpleFlow() {
+  document.getElementById("agent-flow-simple").hidden = true;
+}
+
+function updateSimpleFlowStep(agent, status) {
+  const list = document.getElementById("agent-flow-simple-steps");
+  let item = list.querySelector(`[data-agent="${agent}"]`);
+  if (!item) {
+    list.insertAdjacentHTML("beforeend", `<li data-agent="${agent}"><span class="agent-flow-simple__dot"></span><span class="agent-flow-simple__name">${agent}</span></li>`);
+    item = list.querySelector(`[data-agent="${agent}"]`);
+  }
+  item.className = status;
+}
+
+function runRequestStreamWithProgress(url) {
+  return new Promise((resolve, reject) => {
+    const es = new EventSource(url);
+    es.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === "step_start") {
+        updateSimpleFlowStep(data.agent, "is-active");
+      } else if (data.type === "step_done") {
+        updateSimpleFlowStep(data.agent, "is-done");
+      } else if (data.type === "result") {
+        es.close();
+        resolve(data.data);
+      } else if (data.type === "error") {
+        es.close();
+        reject(new Error(data.message));
+      }
+    };
+    es.onerror = () => {
+      es.close();
+      reject(new Error("Connection to server lost"));
+    };
+  });
+}
+
+async function submitEscalationLookup() {
+  const segment = document.getElementById("info-segment").value;
+  const engineModel = document.getElementById("info-engine-model").value;
+  const button = document.getElementById("info-button");
+  const container = document.getElementById("results-container");
+
+  button.disabled = true;
+  document.getElementById("empty-state").hidden = true;
+  container.innerHTML = "";
+  showSimpleFlow(segment || engineModel || "catalog-wide");
+
+  try {
+    const params = new URLSearchParams({ request_type: "pricing_information" });
+    if (segment) params.set("segment", segment);
+    if (engineModel) params.set("engine_model", engineModel);
+    const result = await runRequestStreamWithProgress(`/api/request-stream?${params}`);
+    container.insertAdjacentHTML("beforeend", buildEscalationCardHTML(result));
+  } catch (e) {
+    container.insertAdjacentHTML("beforeend", `<div class="result-card result-card--error">${e.message}</div>`);
+  }
+  hideSimpleFlow();
+  button.disabled = false;
+}
+
+async function submitPricingQuery() {
+  const partNumber = document.getElementById("query-part").value;
+  const question = document.getElementById("query-question").value.trim();
+  if (!partNumber || !question) {
+    showToast("Select a part and enter your question.", "critical");
+    return;
+  }
+  const button = document.getElementById("query-button");
+  const container = document.getElementById("results-container");
+
+  button.disabled = true;
+  document.getElementById("empty-state").hidden = true;
+  container.innerHTML = "";
+  showSimpleFlow(`Pricing query: ${partNumber}`);
+
+  try {
+    const params = new URLSearchParams({ request_type: "pricing_query", part_number: partNumber, question });
+    const result = await runRequestStreamWithProgress(`/api/request-stream?${params}`);
+    container.insertAdjacentHTML("beforeend", buildQueryCardHTML(result));
+    document.getElementById("query-question").value = "";
+  } catch (e) {
+    container.insertAdjacentHTML("beforeend", `<div class="result-card result-card--error">${e.message}</div>`);
+  }
+  hideSimpleFlow();
+  button.disabled = false;
+  if (typeof updateSidebarBadge === "function") updateSidebarBadge();
+}
+
+async function submitPricingUpdate() {
+  const partNumber = document.getElementById("update-part").value;
+  const requestedPrice = document.getElementById("update-price").value;
+  const note = document.getElementById("update-note").value.trim();
+  if (!partNumber || !requestedPrice) {
+    showToast("Select a part and enter a requested price.", "critical");
+    return;
+  }
+  const button = document.getElementById("update-button");
+  const container = document.getElementById("results-container");
+
+  button.disabled = true;
+  document.getElementById("empty-state").hidden = true;
+  container.innerHTML = "";
+  showSimpleFlow(`Pricing update: ${partNumber}`);
+
+  try {
+    const params = new URLSearchParams({ request_type: "pricing_update", part_number: partNumber, requested_price: requestedPrice, note });
+    const result = await runRequestStreamWithProgress(`/api/request-stream?${params}`);
+    container.insertAdjacentHTML("beforeend", buildUpdateCardHTML(result));
+    document.getElementById("update-price").value = "";
+    document.getElementById("update-note").value = "";
+  } catch (e) {
+    container.insertAdjacentHTML("beforeend", `<div class="result-card result-card--error">${e.message}</div>`);
+  }
+  hideSimpleFlow();
+  button.disabled = false;
+  if (typeof updateSidebarBadge === "function") updateSidebarBadge();
+}
+
+function buildEscalationCardHTML(r) {
+  const label = r.segment || r.engine_model || "Catalog-wide";
+  const value = r.escalation_pct != null ? `${r.escalation_pct}%` : "No data";
+  const breakdown = r.breakdown || [];
+
+  const breakdownHTML = breakdown.length
+    ? `<div class="viz-block">
+        <div class="viz-block__header"><span>Per-part breakdown</span><span class="muted">highest to lowest escalation</span></div>
+        ${breakdown
+          .map(
+            (p) => `
+          <div class="part-ref-row">
+            <span class="part-ref-row__number">${p.part_number}</span>
+            <span class="muted">${p.description || ""}</span>
+            <span class="muted">${currency(p.first_year_price)} &rarr; ${currency(p.last_year_price)}</span>
+            <span class="part-ref-row__price">${p.escalation_pct}%</span>
+          </div>`
+          )
+          .join("")}
+      </div>`
+    : "";
+
+  return `
+    <article class="result-card">
+      <div class="result-head">
+        <div><h2>${label}</h2><p class="muted">Escalation % &middot; ${r.part_count} part(s) in scope</p></div>
+        <span class="badge badge--good">Information</span>
+      </div>
+      <div class="stat-row">
+        <div class="stat-tile stat-tile--focal">
+          <span class="stat-tile__label">Average year-over-year escalation</span>
+          <span class="stat-tile__value">${value}</span>
+        </div>
+      </div>
+      <div class="viz-block viz-block--highlight">
+        <div class="viz-block__header"><span>What this means</span></div>
+        <p class="narrative">${r.narrative || ""}</p>
+      </div>
+      ${breakdownHTML}
+      <p class="muted">Computed from real 3-year list-price history across every matching part &mdash; not a stored or estimated rate.</p>
+    </article>`;
+}
+
+function buildQueryCardHTML(r) {
+  return `
+    <article class="result-card">
+      <div class="result-head">
+        <div><h2>${r.part_number}</h2><p class="muted">${r.description || ""} &middot; ${r.category || ""}</p></div>
+        <span class="badge badge--warning">Pending human review</span>
+      </div>
+      <div class="viz-block">
+        <div class="viz-block__header"><span>Your question</span></div>
+        <p class="narrative">${r.requester_note}</p>
+      </div>
+      <div class="viz-block viz-block--highlight">
+        <div class="viz-block__header"><span>Investigation note for pricing leader</span></div>
+        <p class="narrative">${r.narrative}</p>
+      </div>
+      ${buildAlternatesSupersessionHTML(r)}
+      <p class="muted">This query always routes to a pricing leader &mdash; see the Approval Queue for the outcome.</p>
+    </article>`;
+}
+
+function buildUpdateCardHTML(r) {
+  const arrow = r.price_change_pct >= 0 ? "↑" : "↓";
+  return `
+    <article class="result-card">
+      <div class="result-head">
+        <div><h2>${r.part_number}</h2><p class="muted">${r.description || ""} &middot; ${r.category || ""}</p></div>
+        <span class="badge badge--warning">Pending human review</span>
+      </div>
+      <div class="stat-row">
+        <div class="stat-tile">
+          <span class="stat-tile__label">Current price</span>
+          <span class="stat-tile__value">${currency(r.current_list_price)}</span>
+        </div>
+        <div class="stat-tile stat-tile--focal">
+          <span class="stat-tile__label">Requested price</span>
+          <span class="stat-tile__value">${currency(r.requested_price)}</span>
+          <span class="stat-tile__delta">${arrow} ${Math.abs(r.price_change_pct).toFixed(1)}% vs current</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-tile__label">Implied margin</span>
+          <span class="stat-tile__value">${r.implied_margin_pct != null ? r.implied_margin_pct + "%" : "—"}</span>
+        </div>
+      </div>
+      <div class="viz-block viz-block--highlight">
+        <div class="viz-block__header"><span>Summary for pricing leader</span></div>
+        <p class="narrative">${r.narrative}</p>
+      </div>
+      ${buildAlternatesSupersessionHTML(r)}
+      <p class="muted">This is a TEMPORARY price request &mdash; it only takes effect once a pricing leader approves it in the Approval Queue.</p>
+    </article>`;
+}
+
+// Shared by the Pricing Query and Pricing Update result cards -- surfaces
+// get_alternates()/get_supersessions() data so "why isn't this part showing
+// a current price" has a direct, actionable answer (it's superseded by X)
+// instead of only a generic investigation note.
+function buildAlternatesSupersessionHTML(r) {
+  const supersededBy = r.superseded_by || [];
+  const alternates = r.alternates || [];
+  if (supersededBy.length === 0 && alternates.length === 0) return "";
+
+  const rowHTML = (p) => `
+    <div class="part-ref-row">
+      <span class="part-ref-row__number">${p.part_number}</span>
+      <span class="muted">${p.description || ""}</span>
+      <span class="part-ref-row__price">${p.current_list_price != null ? currency(p.current_list_price) : "—"}</span>
+    </div>`;
+
+  const supersededHTML = supersededBy.length
+    ? `<div class="viz-block viz-block--highlight">
+        <div class="viz-block__header"><span>⚠ Superseded by</span></div>
+        <p class="muted" style="margin-top:0;">This part has been replaced by a newer configuration -- likely why it isn't showing a current price.</p>
+        ${supersededBy.map(rowHTML).join("")}
+      </div>`
+    : "";
+
+  const alternatesHTML = alternates.length
+    ? `<div class="viz-block">
+        <div class="viz-block__header"><span>Alternate parts</span></div>
+        ${alternates.map(rowHTML).join("")}
+      </div>`
+    : "";
+
+  return supersededHTML + alternatesHTML;
 }
 
 function renderComboboxList(filterText) {
@@ -187,20 +474,41 @@ function runSingleRequestWithProgress(partNumber) {
 
 // ---------- Running requests (sequential batch) ----------
 
+let batchCancelRequested = false;
+
 async function runPricingRequests() {
   const partNumbers = Array.from(selectedParts);
   if (partNumbers.length === 0) return;
 
   const button = document.getElementById("run-button");
   const container = document.getElementById("results-container");
+  const cancelButton = document.getElementById("cancel-batch-button");
 
   button.disabled = true;
   document.getElementById("empty-state").hidden = true;
   container.innerHTML = "";
+  batchCancelRequested = false;
+
+  // Only show the stop control for multi-part batches -- a single part
+  // already finishes in ~10s, a stop button for that case is just noise.
+  cancelButton.hidden = partNumbers.length <= 1;
+  cancelButton.onclick = () => {
+    batchCancelRequested = true;
+    cancelButton.disabled = true;
+    cancelButton.textContent = "Stopping after this part…";
+  };
 
   for (let i = 0; i < partNumbers.length; i++) {
+    if (batchCancelRequested && i > 0) {
+      showToast(`Batch stopped after ${i} of ${partNumbers.length} parts.`, "default");
+      break;
+    }
+
     const partNumber = partNumbers[i];
     showAgentFlow(partNumber, i + 1, partNumbers.length);
+    cancelButton.hidden = partNumbers.length <= 1;
+    cancelButton.disabled = false;
+    cancelButton.textContent = "Stop after this part";
 
     try {
       const result = await runSingleRequestWithProgress(partNumber);
@@ -213,6 +521,7 @@ async function runPricingRequests() {
     }
   }
 
+  cancelButton.hidden = true;
   hideAgentFlow();
   button.disabled = false;
   if (typeof updateSidebarBadge === "function") updateSidebarBadge();
@@ -273,76 +582,15 @@ function buildResultCardHTML(r) {
       ${buildRecommendedMarginHTML(r)}
       ${buildMarginMeterHTML(r, severity)}
       ${flagsHTML}
-
-      <div class="viz-block">
-        <div class="viz-block__header"><span>Decision rationale report</span></div>
-        <div class="report">
-          <div class="report__item report__item--summary">
-            <h4>Decision summary</h4>
-            <p>${r.decision_summary}</p>
-          </div>
-          <div class="report__item">
-            <h4>Margin analysis</h4>
-            <p>${r.margin_analysis}</p>
-          </div>
-          <div class="report__item">
-            <h4>Lifecycle &amp; inventory considerations</h4>
-            <p>${r.lifecycle_analysis}</p>
-          </div>
-          <div class="report__item">
-            <h4>Price change analysis</h4>
-            <p>${r.price_change_analysis}</p>
-          </div>
-          <div class="report__item report__item--recommendation">
-            <h4>Recommendation</h4>
-            <p>${r.recommendation}</p>
-          </div>
-        </div>
-      </div>
-
+      ${buildDecisionReportHTML(r)}
       ${approvalHTML}
     </article>`;
 }
 
-function buildRecommendedMarginHTML(r) {
-  const target = r.thresholds.target_margin_pct;
-  return `
-    <div class="viz-block">
-      <div class="viz-block__header"><span>Recommended margin</span></div>
-      <div class="recommended-margin">
-        <span class="recommended-margin__value">${target}%</span>
-        <p class="recommended-margin__why">${r.margin_analysis}</p>
-      </div>
-    </div>`;
-}
-
-function buildMarginMeterHTML(r, severity) {
-  const { min_margin_pct, target_margin_pct, max_margin_pct } = r.thresholds;
-  const current = r.current_margin_pct;
-
-  const domainMin = Math.min(0, current, min_margin_pct) - 5;
-  const domainMax = Math.max(max_margin_pct, current) + 5;
-  const span = domainMax - domainMin;
-  const pct = (value) => ((value - domainMin) / span) * 100;
-
-  const fillWidth = Math.max(0, Math.min(100, pct(current)));
-
-  return `
-    <div class="viz-block">
-      <div class="viz-block__header">
-        <span>Margin position</span>
-        <span class="muted">${current.toFixed(1)}% current · ${min_margin_pct}% floor · ${target_margin_pct}% target</span>
-      </div>
-      <div class="meter">
-        <div class="meter__track">
-          <div class="meter__fill" style="width: ${fillWidth}%; background: var(--status-${severity});"></div>
-          <div class="meter__tick" style="left: ${pct(min_margin_pct)}%;"><span>min</span></div>
-          <div class="meter__tick" style="left: ${pct(target_margin_pct)}%;"><span>target</span></div>
-        </div>
-      </div>
-    </div>`;
-}
-
 document.getElementById("run-button").addEventListener("click", runPricingRequests);
+document.getElementById("info-button").addEventListener("click", submitEscalationLookup);
+document.getElementById("query-button").addEventListener("click", submitPricingQuery);
+document.getElementById("update-button").addEventListener("click", submitPricingUpdate);
 
 loadParts();
+loadSegmentsAndEngineModels();

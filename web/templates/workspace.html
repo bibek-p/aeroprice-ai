@@ -6,28 +6,80 @@
 {% block content %}
 <div class="workspace-grid">
   <section class="panel panel--request">
-    <h2>New pricing request</h2>
+    <h2>New request</h2>
 
-    <label class="field-label" for="part-search">Part numbers</label>
-    <div class="combobox" id="part-combobox">
-      <input
-        type="text"
-        id="part-search"
-        class="field-select"
-        autocomplete="off"
-        placeholder="Search to add a part..."
-      />
-      <ul class="combobox__list" id="part-list" hidden></ul>
+    <div class="filter-tabs" id="request-type-tabs">
+      <button class="filter-tab is-active" data-type="part_pricing">Part pricing</button>
+      <button class="filter-tab" data-type="pricing_information">Pricing information</button>
+      <button class="filter-tab" data-type="pricing_query">Pricing query</button>
+      <button class="filter-tab" data-type="pricing_update">Pricing update</button>
     </div>
 
-    <div class="chip-row" id="selected-chips"></div>
+    <div id="form-part_pricing" class="request-form">
+      <label class="field-label" for="part-search">Part numbers</label>
+      <div class="combobox" id="part-combobox">
+        <input
+          type="text"
+          id="part-search"
+          class="field-select"
+          autocomplete="off"
+          placeholder="Search to add a part..."
+        />
+        <ul class="combobox__list" id="part-list" hidden></ul>
+      </div>
 
-    <button id="run-button" class="btn btn--primary" disabled>Run AI pricing analysis</button>
+      <div class="chip-row" id="selected-chips"></div>
+
+      <button id="run-button" class="btn btn--primary" disabled>Run AI pricing analysis</button>
+      <p class="muted run-hint">Agents retrieve part data, check inventory, and compute margin &mdash; typically 8&ndash;15s per part.</p>
+    </div>
+
+    <div id="form-pricing_information" class="request-form" hidden>
+      <p class="muted" style="margin-top:0;">Ask for the escalation % for a part segment or engine model &mdash; e.g. "CF6 LLP escalation" or "CFM56 HPT Blades".</p>
+      <label class="field-label" for="info-segment">Part segment</label>
+      <select class="field-select" id="info-segment"><option value="">(any segment)</option></select>
+
+      <label class="field-label" for="info-engine-model">Engine model</label>
+      <select class="field-select" id="info-engine-model"><option value="">(any engine model)</option></select>
+
+      <button id="info-button" class="btn btn--primary">Get escalation %</button>
+      <p class="muted run-hint">Escalation % is computed directly from price history, then an agent explains it in plain language &mdash; typically 3&ndash;6s.</p>
+    </div>
+
+    <div id="form-pricing_query" class="request-form" hidden>
+      <p class="muted" style="margin-top:0;">Ask why a price jumped, or why a part isn't showing a current price. Always routed to a pricing leader for review.</p>
+      <label class="field-label" for="query-part">Part number</label>
+      <select class="field-select" id="query-part"></select>
+
+      <label class="field-label" for="query-question">Your question</label>
+      <textarea class="field-select" id="query-question" rows="3" placeholder="e.g. Why did this part's price jump 40% since last quarter?"></textarea>
+
+      <button id="query-button" class="btn btn--primary">Submit query</button>
+      <p class="muted run-hint">Agents gather part facts and draft an investigation note &mdash; typically 8&ndash;12s.</p>
+    </div>
+
+    <div id="form-pricing_update" class="request-form" hidden>
+      <p class="muted" style="margin-top:0;">Request a temporary price on the system. Always routed to a pricing leader for review -- nothing here is applied automatically.</p>
+      <label class="field-label" for="update-part">Part number</label>
+      <select class="field-select" id="update-part"></select>
+
+      <label class="field-label" for="update-price">Requested price (USD)</label>
+      <input class="field-select" id="update-price" type="number" step="0.01" placeholder="e.g. 395000" />
+
+      <label class="field-label" for="update-note">Note (optional)</label>
+      <textarea class="field-select" id="update-note" rows="2" placeholder="Reason for the temporary price change"></textarea>
+
+      <button id="update-button" class="btn btn--primary">Submit update request</button>
+      <p class="muted run-hint">Agents compute the real margin impact and draft a summary &mdash; typically 6&ndash;10s.</p>
+    </div>
   </section>
 
   <section class="panel panel--result" id="result-panel">
     <div class="agent-flow" id="agent-flow" hidden>
-      <p class="agent-flow__part" id="agent-flow-part"></p>
+      <div class="agent-flow__part-row">
+        <p class="agent-flow__part" id="agent-flow-part"></p>
+        <button class="btn btn--secondary btn--cancel-batch" id="cancel-batch-button" hidden>Stop after this part</button>
+      </div>
       <div class="flow">
         <div class="flow__group">
           <div class="flow__node flow__node--mini" data-node="Enterprise Data Retrieval Agent">
@@ -53,6 +105,11 @@
           <span class="flow__node-icon"></span><span class="flow__node-label">Approval Agent</span>
         </div>
       </div>
+    </div>
+
+    <div class="agent-flow-simple" id="agent-flow-simple" hidden>
+      <p class="agent-flow__part" id="agent-flow-simple-label"></p>
+      <ul class="agent-flow-simple__steps" id="agent-flow-simple-steps"></ul>
     </div>
 
     <div class="empty-state" id="empty-state">
