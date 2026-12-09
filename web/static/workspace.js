@@ -76,8 +76,10 @@ function updateSimpleFlowStep(agent, status) {
 function runRequestStreamWithProgress(url) {
   return new Promise((resolve, reject) => {
     const es = new EventSource(url);
+    let pipelineRunId = null;
     es.onmessage = (event) => {
       const data = JSON.parse(event.data);
+      if (data.pipeline_run_id) pipelineRunId = data.pipeline_run_id;
       if (data.type === "step_start") {
         updateSimpleFlowStep(data.agent, "is-active");
       } else if (data.type === "step_done") {
@@ -90,8 +92,14 @@ function runRequestStreamWithProgress(url) {
         reject(new Error(data.message));
       }
     };
-    es.onerror = () => {
+    es.onerror = async () => {
       es.close();
+      const recovered = pipelineRunId ? await recoverResultFromAuditLog(pipelineRunId) : null;
+      if (recovered) {
+        showToast("Connection dropped, but the request had already finished -- recovered the result.", "default");
+        resolve(recovered);
+        return;
+      }
       reject(new Error("Connection to server lost"));
     };
   });
@@ -433,6 +441,7 @@ const stepStartedAt = {};
 function runSingleRequestWithProgress(partNumber) {
   return new Promise((resolve, reject) => {
     const es = new EventSource(`/api/price-request-stream?part_number=${encodeURIComponent(partNumber)}`);
+    let pipelineRunId = null;
 
     // Tracks the in-flight "flip this node to is-done" delay for whichever
     // step finished most recently. The result/error handler below awaits it
@@ -444,6 +453,7 @@ function runSingleRequestWithProgress(partNumber) {
 
     es.onmessage = async (event) => {
       const data = JSON.parse(event.data);
+      if (data.pipeline_run_id) pipelineRunId = data.pipeline_run_id;
       if (data.type === "step_start") {
         stepStartedAt[data.agent] = Date.now();
         setFlowNodeState(data.agent, "is-active");
@@ -465,11 +475,41 @@ function runSingleRequestWithProgress(partNumber) {
       }
     };
 
-    es.onerror = () => {
+    es.onerror = async () => {
       es.close();
+      // The connection can drop (flaky local network/proxy/antivirus) even
+      // after the server has already finished the work and logged the
+      // decision -- confirmed by server logs showing full completion for
+      // requests the UI reported as "failed". Before giving up, check
+      // whether that already happened instead of discarding a real result.
+      const recovered = pipelineRunId ? await recoverResultFromAuditLog(pipelineRunId) : null;
+      if (recovered) {
+        showToast("Connection dropped, but the request had already finished -- recovered the result.", "default");
+        resolve(recovered);
+        return;
+      }
       reject(new Error("Connection to server lost"));
     };
   });
+}
+
+// Looks up a request_id that may have finished server-side after the
+// client's EventSource connection dropped. Short retries (not one shot)
+// because the server can still be a second or two from calling
+// log_decision() at the exact moment the client sees the connection error.
+// Uses /api/decisions/<id> (not /api/audit-log) since this must work for
+// the approver role too, which /api/audit-log blocks.
+async function recoverResultFromAuditLog(requestId, attempts = 5, delayMs = 1000) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(`/api/decisions/${encodeURIComponent(requestId)}`);
+      if (res.ok) return await res.json();
+    } catch (e) {
+      // ignore and retry
+    }
+    await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return null;
 }
 
 // ---------- Running requests (sequential batch) ----------

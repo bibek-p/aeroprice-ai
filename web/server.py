@@ -360,6 +360,19 @@ def api_audit_log(_: dict = Depends(block_approvers)):
     return list(reversed(read_log()))
 
 
+@app.get("/api/decisions/{request_id}")
+def api_get_decision(request_id: str, _: dict = Depends(require_login)):
+    """Look up one decision by request_id -- gated only by require_login
+    (not block_approvers), unlike /api/audit-log. Used by the Workspace UI
+    to recover a result if the SSE connection drops after the server has
+    already finished and logged the decision, so an approver submitting
+    their own request can recover it too, not just admin/viewer roles."""
+    match = next((r for r in read_log() if r["request_id"] == request_id), None)
+    if match is None:
+        raise HTTPException(status_code=404, detail="No decision found for this request_id")
+    return match
+
+
 @app.get("/api/dashboard-stats")
 def api_dashboard_stats(_: dict = Depends(require_login)):
     return compute_dashboard_stats()
